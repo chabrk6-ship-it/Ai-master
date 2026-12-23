@@ -1,0 +1,239 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        ('email' in request.auth.token &&
+         'email_verified' in request.auth.token &&
+         request.auth.token.email == 'chabrk6@gmail.com' &&
+         request.auth.token.email_verified == true)
+      );
+    }
+
+    function isValidTimestamp(val) {
+      return val is timestamp && val <= request.time;
+    }
+
+    function isValidStudioType(val) {
+      return val in ['chat', 'image', 'video', 'audio', 'builder', 'files'];
+    }
+
+    // --- Schema Validators ---
+    function isValidUserProfile(data, ownerUid) {
+      return data.keys().hasAll(['userId', 'displayName', 'language', 'themeMode', 'role', 'subscriptionTier', 'totalRequests', 'dailyLimit', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['userId', 'displayName', 'photoUrl', 'language', 'themeMode', 'role', 'subscriptionTier', 'totalRequests', 'dailyLimit', 'createdAt', 'updatedAt']) &&
+             data.userId is string && data.userId == ownerUid &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+             (!('photoUrl' in data) || data.photoUrl == null || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+             data.language in ['ar', 'fr', 'en'] &&
+             data.themeMode in ['dark', 'light', 'system'] &&
+             data.role in ['user', 'admin'] &&
+             data.subscriptionTier in ['free', 'pro', 'enterprise'] &&
+             data.totalRequests is int && data.totalRequests >= 0 && data.totalRequests <= 10000000 &&
+             data.dailyLimit is int && data.dailyLimit >= 1 && data.dailyLimit <= 1000000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPrivateInfo(data, ownerUid) {
+      return data.keys().hasAll(['userId', 'email', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['userId', 'email', 'createdAt', 'updatedAt']) &&
+             data.userId is string && data.userId == ownerUid &&
+             data.email is string && data.email.size() <= 200 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidConversation(data, ownerUid) {
+      return data.keys().hasAll(['userId', 'botId', 'title', 'lastMessage', 'modelName', 'messageCount', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['userId', 'botId', 'title', 'lastMessage', 'modelName', 'messageCount', 'createdAt', 'updatedAt']) &&
+             data.userId is string && data.userId == ownerUid &&
+             data.botId is string && data.botId.size() >= 1 && data.botId.size() <= 64 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+             data.lastMessage is string && data.lastMessage.size() <= 400 &&
+             data.modelName is string && data.modelName.size() >= 1 && data.modelName.size() <= 80 &&
+             data.messageCount is int && data.messageCount >= 0 && data.messageCount <= 100000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidChatMessage(data, ownerUid) {
+      return data.keys().hasAll(['userId', 'role', 'text', 'createdAt']) &&
+             data.keys().hasOnly(['userId', 'role', 'text', 'attachmentLabel', 'createdAt']) &&
+             data.userId is string && data.userId == ownerUid &&
+             data.role in ['user', 'model'] &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 25000 &&
+             (!('attachmentLabel' in data) || data.attachmentLabel == null || (data.attachmentLabel is string && data.attachmentLabel.size() <= 200)) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidProjectItem(data, ownerUid) {
+      return data.keys().hasAll(['userId', 'studioType', 'toolId', 'title', 'prompt', 'outputText', 'outputFormat', 'modelName', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['userId', 'studioType', 'toolId', 'title', 'prompt', 'outputText', 'outputFormat', 'modelName', 'createdAt', 'updatedAt']) &&
+             data.userId is string && data.userId == ownerUid &&
+             isValidStudioType(data.studioType) &&
+             data.toolId is string && data.toolId.size() >= 1 && data.toolId.size() <= 64 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.prompt is string && data.prompt.size() <= 8000 &&
+             data.outputText is string && data.outputText.size() <= 60000 &&
+             data.outputFormat is string && data.outputFormat.size() >= 1 && data.outputFormat.size() <= 32 &&
+             data.modelName is string && data.modelName.size() >= 1 && data.modelName.size() <= 80 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidUsageLog(data) {
+      return data.keys().hasAll(['userId', 'studioType', 'toolId', 'modelName', 'approxTokens', 'status', 'createdAt']) &&
+             data.keys().hasOnly(['userId', 'studioType', 'toolId', 'modelName', 'approxTokens', 'status', 'createdAt']) &&
+             data.userId is string && data.userId == request.auth.uid &&
+             isValidStudioType(data.studioType) &&
+             data.toolId is string && data.toolId.size() >= 1 && data.toolId.size() <= 64 &&
+             data.modelName is string && data.modelName.size() >= 1 && data.modelName.size() <= 80 &&
+             data.approxTokens is int && data.approxTokens >= 0 && data.approxTokens <= 500000 &&
+             data.status in ['success', 'error'] &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidAppConfig(data) {
+      return data.keys().hasAll(['defaultModel', 'fallbackModel', 'maintenanceMode', 'bannerEnabled', 'announcementAr', 'announcementFr', 'announcementEn', 'freeDailyLimit', 'proDailyLimit', 'disabledBots', 'updatedAt']) &&
+             data.keys().hasOnly(['defaultModel', 'fallbackModel', 'maintenanceMode', 'bannerEnabled', 'announcementAr', 'announcementFr', 'announcementEn', 'freeDailyLimit', 'proDailyLimit', 'disabledBots', 'updatedAt']) &&
+             data.defaultModel is string && data.defaultModel.size() >= 1 && data.defaultModel.size() <= 80 &&
+             data.fallbackModel is string && data.fallbackModel.size() >= 1 && data.fallbackModel.size() <= 80 &&
+             data.maintenanceMode is bool &&
+             data.bannerEnabled is bool &&
+             data.announcementAr is string && data.announcementAr.size() <= 300 &&
+             data.announcementFr is string && data.announcementFr.size() <= 300 &&
+             data.announcementEn is string && data.announcementEn.size() <= 300 &&
+             data.freeDailyLimit is int && data.freeDailyLimit >= 1 && data.freeDailyLimit <= 100000 &&
+             data.proDailyLimit is int && data.proDailyLimit >= 1 && data.proDailyLimit <= 1000000 &&
+             data.disabledBots is list && data.disabledBots.size() <= 20 &&
+             (data.disabledBots.size() == 0 || data.disabledBots[0] is string) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // --- Collection Rules ---
+
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && (request.auth.uid == adminId || isAdmin());
+      allow list, create, update, delete: if false;
+    }
+
+    match /app_config/{configId} {
+      allow get: if isSignedIn() && configId == 'global';
+      allow list: if false;
+      allow create, update: if isAdmin() && configId == 'global' && isValidAppConfig(incoming());
+      allow delete: if false;
+    }
+
+    match /usage_logs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && isValidId(logId) && isValidUsageLog(incoming());
+      allow update, delete: if isAdmin();
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().role == 'user' &&
+                       incoming().subscriptionTier == 'free' &&
+                       incoming().totalRequests == 0;
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt && (
+                         (isOwner(userId) &&
+                           incoming().role == existing().role &&
+                           incoming().subscriptionTier == existing().subscriptionTier &&
+                           incoming().dailyLimit == existing().dailyLimit &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'language', 'themeMode', 'totalRequests', 'updatedAt'])) ||
+                         (isAdmin() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'language', 'themeMode', 'role', 'subscriptionTier', 'totalRequests', 'dailyLimit', 'updatedAt']))
+                       );
+      allow delete: if isOwner(userId) || isAdmin();
+
+      // Split private PII subcollection
+      match /private/{docId} {
+        allow get: if isSignedIn() && isValidId(userId) && docId == 'info' && (isOwner(userId) || isAdmin());
+        allow list: if false;
+        allow create: if isOwner(userId) && isValidId(userId) && docId == 'info' && isValidPrivateInfo(incoming(), userId);
+        allow update: if isSignedIn() && isValidId(userId) && docId == 'info' && isValidPrivateInfo(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (isOwner(userId) || isAdmin()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
+        allow delete: if isOwner(userId) || isAdmin();
+      }
+
+      // Saved conversations
+      match /conversations/{conversationId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(conversationId) && isOwner(userId);
+        allow list: if isSignedIn() && request.auth.uid == userId;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(conversationId) && isValidConversation(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(conversationId) &&
+                         isValidConversation(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'lastMessage', 'modelName', 'messageCount', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(conversationId);
+
+        match /messages/{messageId} {
+          allow get: if isSignedIn() && isValidId(userId) && isValidId(conversationId) && isValidId(messageId) && isOwner(userId);
+          allow list: if isSignedIn() && request.auth.uid == userId;
+          allow create: if isOwner(userId) && isValidId(userId) && isValidId(conversationId) && isValidId(messageId) && isValidChatMessage(incoming(), userId);
+          allow update: if false;
+          allow delete: if isOwner(userId) && isValidId(userId) && isValidId(conversationId) && isValidId(messageId);
+        }
+      }
+
+      // Saved studio projects / history
+      match /projects/{projectId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(projectId) && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && request.auth.uid == userId;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(projectId) && isValidProjectItem(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(projectId) &&
+                         isValidProjectItem(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'prompt', 'outputText', 'outputFormat', 'modelName', 'updatedAt']);
+        allow delete: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(projectId);
+      }
+    }
+  }
+}

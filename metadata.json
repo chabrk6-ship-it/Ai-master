@@ -1,0 +1,6 @@
+{
+  "name": "AI Master",
+  "description": "منصة ذكاء اصطناعي شاملة تجمع المحادثات المتخصصة، توليد وتعديل الصور، الفيديو، الصوت، بناء التطبيقات، وتحليل الملفات بالعربية والفرنسية والإنجليزية.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
